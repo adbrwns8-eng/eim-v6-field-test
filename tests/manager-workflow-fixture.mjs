@@ -27,7 +27,7 @@ export async function workflowFixture(){
   try{const {rows}=await db.query('select public.b23_manager_workflow($1,$2,$3::jsonb) as value',[body.p_action,body.p_token,JSON.stringify(body.p_data)]);return Response.json(rows[0].value);}
   catch(error){return Response.json({code:error.code,message:error.message},{status:400});}
  }});
- const request=(action,data={},token='')=>handler(new Request('https://adbrwns8-eng.github.io/eim-v6-field-test/b23',{method:'POST',headers:{Origin:'https://adbrwns8-eng.github.io',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,data})}));
+ const request=(action,data={},token='')=>handler(new Request('https://adbrwns8-eng.github.io/eim-v6-field-test/b23',{method:'POST',headers:{Origin:'https://adbrwns8-eng.github.io',...(action==='login'?{'x-forwarded-for':'198.51.100.'+(Number(data.pin)%200+1)}:{}),...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,data})}));
  const call=async(action,data={},token='')=>{const response=await request(action,data,token);const body=await response.json();if(!response.ok)throw Object.assign(Error(body.error),{status:response.status});return body;};
  return {db,handler,request,call,login:async pin=>(await call('login',{pin})).token};
 }
