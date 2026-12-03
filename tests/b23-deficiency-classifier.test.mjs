@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {classifyDeficiency} from '../b23-deficiency-classifier.mjs';
+const cases=[
+ ['exposed live wires on pump motor','red'],
+ ['brakes not holding on loader','red'],
+ ['hydraulic leak spraying near hot exhaust','red'],
+ ['upper left light assembly hanging from bracket','orange'],
+ ['headlight broken','orange'],
+ ['brakes repaired and tested','yellow']
+];
+for(const [description,expected] of cases)assert.equal(classifyDeficiency(description).severity,expected,description);
+assert.equal(classifyDeficiency('brakes repaired and tested','red').severity,'red','No automatic downgrade');
+assert.equal(classifyDeficiency('exposed live wires','yellow').stopUseReview,true);
+console.log('Deficiency classification advisory tests passed');
