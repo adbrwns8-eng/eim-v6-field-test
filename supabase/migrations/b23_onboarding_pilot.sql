@@ -48,9 +48,9 @@ begin
   if login_fp is null or login_fp !~ '^[0-9a-f]{64}$' then raise exception 'Invalid login request'; end if;
   if coalesce(p_data->>'credential_fingerprint','') !~ '^[0-9a-f]{64}$' then raise exception 'Invalid credential request'; end if;
   -- Existing failure windows still block guesses; successful logins do not consume quotas.
-  if exists (select 1 from b23_private.login_windows where fingerprint='global' and started_at>=stamp-interval '15 minutes' and attempts>=120)
-     or exists (select 1 from b23_private.login_windows where fingerprint=login_fp and started_at>=stamp-interval '15 minutes' and attempts>=120)
-     or exists (select 1 from b23_private.login_windows where fingerprint=p_data->>'credential_fingerprint' and started_at>=stamp-interval '15 minutes' and attempts>=5)
+  if exists (select 1 from b23_private.login_windows where fingerprint='global' and started_at>=stamp-interval '15 minutes' and b23_private.login_windows.attempts>=120)
+     or exists (select 1 from b23_private.login_windows where fingerprint=login_fp and started_at>=stamp-interval '15 minutes' and b23_private.login_windows.attempts>=120)
+     or exists (select 1 from b23_private.login_windows where fingerprint=p_data->>'credential_fingerprint' and started_at>=stamp-interval '15 minutes' and b23_private.login_windows.attempts>=5)
   then return jsonb_build_object('error','Too many failed attempts. Wait 15 minutes.','status',429); end if;
   if coalesce(p_data->>'pin','') !~ '^[0-9]{4,12}$'
      or (select count(*) from public.employees where active and pin=p_data->>'pin')<>1 then
