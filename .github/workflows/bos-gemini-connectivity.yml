@@ -16,7 +16,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python3 - <<'PY'
-          import os, json, urllib.request
+          import os, json, urllib.request, urllib.error
           key = os.environ.get("GEMINI_API_KEY")
           if not key:
               raise SystemExit("Missing GEMINI_API_KEY")
@@ -30,10 +30,23 @@ jobs:
           eligible = [m["name"] for m in models if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"] and not any(s in m["name"] for s in ("image","audio","tts","live","preview","experimental"))]
           if not eligible:
               raise SystemExit("No eligible Flash model returned")
-          model = sorted(eligible)[0]
-          result = call(model + ":generateContent", {"contents":[{"parts":[{"text":"Reply with exactly BOS_CONNECTION_OK"}]}],"generationConfig":{"maxOutputTokens":128}})
-          answer = "".join(p.get("text","") for c in result.get("candidates",[]) for p in c.get("content",{}).get("parts",[]) if not p.get("thought"))
-          if "BOS_CONNECTION_OK" not in answer:
-              raise SystemExit("Unexpected or empty response")
-          print("Gemini connectivity verified:", model)
+          preferred = ["models/gemini-2.5-flash", "models/gemini-2.5-flash-lite", "models/gemini-3-flash"]
+          candidates = [m for m in preferred if m in eligible]
+          if not candidates:
+              raise SystemExit("No allowlisted model available; review free-tier eligibility")
+          for model in candidates:
+              try:
+                  result = call(model + ":generateContent", {"contents":[{"parts":[{"text":"Reply with exactly BOS_CONNECTION_OK"}]}],"generationConfig":{"maxOutputTokens":1024}})
+              except urllib.error.HTTPError as e:
+                  print("Model request failed:", model, e.code)
+                  if e.code == 404:
+                      continue
+                  raise SystemExit("API request rejected; no paid fallback")
+              answer = "".join(p.get("text","") for c in result.get("candidates",[]) for p in c.get("content",{}).get("parts",[]) if not p.get("thought"))
+              if "BOS_CONNECTION_OK" in answer:
+                  print("Gemini connectivity verified:", model)
+                  break
+              raise SystemExit("Unexpected response")
+          else:
+              raise SystemExit("All allowlisted endpoints unavailable")
           PY
