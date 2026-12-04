@@ -57,7 +57,7 @@ returns jsonb language plpgsql security invoker set search_path='' as $$
 declare actor jsonb; result jsonb; receipt jsonb; report jsonb; x record; triage_row b23_workflow.safety_triage;
  prior boolean; reported text; suggested text; final text; routing text; roles_count integer; alert_id uuid; changed integer; additional bytea;
 begin
- if p_action not in ('submit','receipt','red_alerts','red_alert_ack','get') then
+ if p_action not in ('submit','acknowledge','receipt','red_alerts','red_alert_ack','get') then
   return public.b23_manager_workflow_core_v1(p_action,p_token,p_data);
  end if;
  if jsonb_typeof(p_data) is distinct from 'object' then raise exception 'Object data required'; end if;
@@ -65,6 +65,11 @@ begin
  where s.token_hash=encode(extensions.digest(coalesce(p_token,''),'sha256'),'hex') and s.expires_at>clock_timestamp() and e.active;
  if actor is null then raise exception using errcode='28000',message='Sign in again'; end if;
  if nullif(actor->>'organization_id','') is null then raise exception using errcode='42501',message='Organization enrollment required'; end if;
+ -- Owner is an updates-only role, even when assigned to a facility.
+ if p_action in ('submit','acknowledge') and lower(btrim(coalesce(actor->>'role','')))='owner' then
+  raise exception using errcode='42501',message='Owners cannot submit or acknowledge inspections';
+ end if;
+ if p_action='acknowledge' then return public.b23_manager_workflow_core_v1(p_action,p_token,p_data);end if;
  if p_action='receipt' then
   if p_data-'request_id'<>'{}'::jsonb or nullif(p_data->>'request_id','') is null then raise exception 'Request ID required';end if;
   select jsonb_build_object('inspection_id',i.id,'findings',coalesce((

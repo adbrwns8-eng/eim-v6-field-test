@@ -28,3 +28,6 @@ Supabase project only. Some older screens still expect the legacy service and
 therefore are intentionally not usable as staging evidence. Do not treat a
 Vercel Ready status as proof that the staging Edge function, SQL migrations,
 employee scope, or real device workflows have been validated.
+
+Owners cannot submit or acknowledge inspections through the Build 23 workflow.
+This does not claim a separate owner updates dashboard or legacy-route parity.

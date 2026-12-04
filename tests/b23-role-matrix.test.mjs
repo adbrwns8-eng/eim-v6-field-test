@@ -57,6 +57,10 @@ try {
     assert.deepEqual(new Set(home.findings.filter(f => Object.values(findings).includes(f.id)).map(f => f.id)),
       new Set(canManage && site ? [findings[site]] : []), label);
     assert.equal(home.assignees.length === 0, !canManage || !site, label);
+    if (title === 'Owner') {
+      await assert.rejects(app.call('submit',{asset_id:id(20),request_id:id(29777),answers},token),{status:403},'Owner is an updates-only role');
+      await assert.rejects(app.call('acknowledge',{inspection_id:jk.inspection_id},token),{status:403},'Owner cannot mutate inspection acknowledgments');
+    }
     for (const candidateSite of [10,11]) {
       if (canManage && site === candidateSite) {
         assert.equal((await app.call('get',{id:findings[candidateSite]},token)).id,findings[candidateSite],label);
