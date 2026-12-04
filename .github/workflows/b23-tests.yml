@@ -1,0 +1,49 @@
+name: BOS Build 23 automated checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/b23-tests.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "tests/**"
+      - "supabase/functions/**"
+      - "b23-workflow-client.js"
+      - "manager-v23.js"
+      - "inspection-v23.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b23-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-regression:
+    name: Synthetic database and browser regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Run database and UI regression tests
+        run: npm test
+
+      - name: Run isolated browser regression tests
+        run: npm run test:browser

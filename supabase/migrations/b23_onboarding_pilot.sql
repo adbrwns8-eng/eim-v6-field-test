@@ -43,33 +43,32 @@ declare
  record_id_input uuid; expected integer; sig jsonb; who text; stamp timestamptz:=clock_timestamp();
 begin
  if p_action='login' then
-  -- Edge supplies hashes for network and credential throttles; no PINs enter logs.
-  insert into b23_private.login_windows values('global',1,stamp)
-  on conflict (fingerprint) do update set
-   attempts=case when b23_private.login_windows.started_at < stamp-interval '15 minutes' then 1 else b23_private.login_windows.attempts+1 end,
-   started_at=case when b23_private.login_windows.started_at < stamp-interval '15 minutes' then stamp else b23_private.login_windows.started_at end
-  returning login_windows.attempts into attempts;
-  if attempts>60 then return jsonb_build_object('error','Pilot login limit reached. Wait 15 minutes.','status',429); end if;
+  -- Validate fingerprints before evaluating or recording login failures.
   login_fp:=p_data->>'fingerprint';
   if login_fp is null or login_fp !~ '^[0-9a-f]{64}$' then raise exception 'Invalid login request'; end if;
-  insert into b23_private.login_windows values(login_fp,1,stamp)
-  on conflict (fingerprint) do update set
-   attempts=case when b23_private.login_windows.started_at < stamp-interval '15 minutes' then 1 else b23_private.login_windows.attempts+1 end,
-   started_at=case when b23_private.login_windows.started_at < stamp-interval '15 minutes' then stamp else b23_private.login_windows.started_at end
-  returning login_windows.attempts into attempts;
-  if attempts>10 then return jsonb_build_object('error','Too many attempts. Wait 15 minutes.','status',429); end if;
-  login_fp:=p_data->>'credential_fingerprint';
-  if login_fp is null or login_fp !~ '^[0-9a-f]{64}$' then raise exception 'Invalid credential request'; end if;
-  insert into b23_private.login_windows values(login_fp,1,stamp)
-  on conflict (fingerprint) do update set
-   attempts=case when b23_private.login_windows.started_at < stamp-interval '15 minutes' then 1 else b23_private.login_windows.attempts+1 end,
-   started_at=case when b23_private.login_windows.started_at < stamp-interval '15 minutes' then stamp else b23_private.login_windows.started_at end
-  returning login_windows.attempts into attempts;
-  if attempts>5 then return jsonb_build_object('error','Too many attempts. Wait 15 minutes.','status',429); end if;
-  if coalesce(p_data->>'pin','') !~ '^[0-9]{4,12}$' then return jsonb_build_object('error','PIN not recognized','status',401); end if;
-  if (select count(*) from public.employees where active and pin=p_data->>'pin')<>1 then return jsonb_build_object('error','PIN not recognized or not unique. Contact the pilot manager.','status',401); end if;
+  if coalesce(p_data->>'credential_fingerprint','') !~ '^[0-9a-f]{64}$' then raise exception 'Invalid credential request'; end if;
+  -- Existing failure windows still block guesses; successful logins do not consume quotas.
+  if exists (select 1 from b23_private.login_windows where fingerprint='global' and started_at>=stamp-interval '15 minutes' and b23_private.login_windows.attempts>=120)
+     or exists (select 1 from b23_private.login_windows where fingerprint=login_fp and started_at>=stamp-interval '15 minutes' and b23_private.login_windows.attempts>=120)
+     or exists (select 1 from b23_private.login_windows where fingerprint=p_data->>'credential_fingerprint' and started_at>=stamp-interval '15 minutes' and b23_private.login_windows.attempts>=5)
+  then return jsonb_build_object('error','Too many failed attempts. Wait 15 minutes.','status',429); end if;
+  if coalesce(p_data->>'pin','') !~ '^[0-9]{4,12}$'
+     or (select count(*) from public.employees where active and pin=p_data->>'pin')<>1 then
+    insert into b23_private.login_windows values('global',1,stamp)
+    on conflict (fingerprint) do update set
+      attempts=case when b23_private.login_windows.started_at<stamp-interval '15 minutes' then 1 else b23_private.login_windows.attempts+1 end,
+      started_at=case when b23_private.login_windows.started_at<stamp-interval '15 minutes' then stamp else b23_private.login_windows.started_at end;
+    insert into b23_private.login_windows values(login_fp,1,stamp)
+    on conflict (fingerprint) do update set
+      attempts=case when b23_private.login_windows.started_at<stamp-interval '15 minutes' then 1 else b23_private.login_windows.attempts+1 end,
+      started_at=case when b23_private.login_windows.started_at<stamp-interval '15 minutes' then stamp else b23_private.login_windows.started_at end;
+    insert into b23_private.login_windows values(p_data->>'credential_fingerprint',1,stamp)
+    on conflict (fingerprint) do update set
+      attempts=case when b23_private.login_windows.started_at<stamp-interval '15 minutes' then 1 else b23_private.login_windows.attempts+1 end,
+      started_at=case when b23_private.login_windows.started_at<stamp-interval '15 minutes' then stamp else b23_private.login_windows.started_at end;
+    return jsonb_build_object('error','PIN not recognized','status',401);
+  end if;
   select * into actor from public.employees where active and pin=p_data->>'pin';
-  if actor.id is null then return jsonb_build_object('error','PIN not recognized','status',401); end if;
   delete from b23_private.login_windows where login_windows.fingerprint=p_data->>'credential_fingerprint';
   delete from b23_private.sessions where expires_at<stamp;
   tok:=encode(extensions.gen_random_bytes(32),'hex');

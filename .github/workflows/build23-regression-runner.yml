@@ -1,0 +1,27 @@
+name: Build 23 automated regression runner
+on:
+  workflow_dispatch:
+  push:
+    branches: [bos/build23-manager-workflow-fix]
+  schedule:
+    - cron: '0 13 * * *'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - name: Database and UI regression
+        run: npm test
+      - name: Browser regression
+        run: npm run test:browser
