@@ -7,10 +7,29 @@
  const local=value=>{if(!value)return '';const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
  function status(text){$('status').textContent=text;}
  async function run(work){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await work();}catch(error){status(error.message);}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+ async function renderAlerts(){
+  const inbox=await api('red_alerts');
+  $('alert-panel').hidden=!inbox.can_view;
+  if(!inbox.can_view)return false;
+  $('alert-state').textContent=inbox.alerts.length?'Pending acknowledgments appear first.':'No RED alerts routed to you.';
+  $('alert-list').innerHTML=inbox.alerts.map(a=>'<article><strong>RED · Finding #'+esc(a.number)+' · '+esc(a.mine_name)+'</strong><p>'+esc(a.description)+'</p><p>'+esc(a.state)+'</p>'+
+   (a.routing_status==='partial'?'<p>Routing incomplete. Follow the site escalation procedure.</p>':'')+
+   (a.acknowledged_at?'<small>Acknowledged '+esc(a.acknowledged_at)+'</small>':'<button class="alert-ack" data-id="'+esc(a.id)+'">Acknowledge RED alert</button>')+
+   (home?.user.can_manage?'<button class="alert-open" data-id="'+esc(a.finding_id)+'">Open corrective finding</button>':'')+'</article>').join('');
+  document.querySelectorAll('.alert-ack').forEach(button=>button.onclick=()=>run(async()=>{await api('red_alert_ack',{id:button.dataset.id});await renderAlerts();status('RED alert acknowledged.');}));
+  document.querySelectorAll('.alert-open').forEach(button=>button.onclick=()=>run(()=>open(button.dataset.id)));
+  return true;
+ }
  async function load(){
   try{home=await api('home');}catch(error){$('count').textContent='—';if(!BOSWorkflow.hasSession()){$('workspace').hidden=true;$('detail').hidden=true;$('login').hidden=false;}throw error;}
-  if(!home.user.can_manage){$('workspace').hidden=true;$('detail').hidden=true;record=null;throw Error('Plant Manager or Rotation Manager authorization required.');}
+  let canSeeAlerts=false;
+  try{canSeeAlerts=await renderAlerts();}catch{
+   $('alert-panel').hidden=false;$('alert-list').textContent='';$('alert-state').textContent='RED alert inbox unavailable. Follow the site escalation procedure.';
+  }
+  if(!home.user.can_manage&&!canSeeAlerts){$('workspace').hidden=true;$('detail').hidden=true;record=null;throw Error('Plant Manager, Rotation Manager, or Safety Manager authorization required.');}
+  $('manager-count').hidden=!home.user.can_manage;$('manager-queue').hidden=!home.user.can_manage;
   $('login').hidden=true;$('workspace').hidden=false;$('who').textContent=home.user.name+' · '+home.user.role;
+  if(!home.user.can_manage){$('detail').hidden=true;record=null;return;}
   $('count').textContent=home.action_required===null?'—':home.action_required;
   $('legacy-warning').textContent=home.legacy_reconciliation_required?'Some historical corrective actions require reviewed reconciliation before they can be edited here.':'';
   $('inspections').innerHTML=home.inspections.length?home.inspections.map(i=>'<p>'+esc(i.asset_code)+' · '+esc(i.submitted_at)+' · '+esc(i.finding_count)+' deficiency finding(s)</p>').join(''):'<p>No submitted Build 23 inspections in your authorized facilities.</p>';
@@ -22,6 +41,7 @@
   $('detail').hidden=false;$('finding-title').textContent='Finding #'+record.number;
   $('finding-text').textContent=record.description;
   $('restriction').textContent=record.restriction;
+  $('safety-level').textContent=record.safety_level?'Safety classification: '+record.safety_level.toUpperCase():'';
   $('facility').textContent=record.asset.mine_name||record.asset.mine_id;
   $('state').textContent=record.state;
   $('plan').value=record.plan||'';$('controls').value=record.controls||'';
@@ -35,10 +55,11 @@
  }
  async function change(action,data={}){
   const id=record.id;
-  record=await api(action,{id,revision:record.revision,...data});
+  record={...record,...await api(action,{id,revision:record.revision,...data})};
+  if(record.state==='closed'&&record.safety_level)record.safety_level='green';
   try{await load();render();status('Saved: '+action+'.');}catch(error){render();status('Saved: '+action+'. Queue refresh failed: '+error.message);}
  }
- async function initial(){await load();const id=new URLSearchParams(location.search).get('finding');if(id)await open(id);}
+ async function initial(){await load();const id=new URLSearchParams(location.search).get('finding');if(id&&home.user.can_manage)await open(id);}
  $('signin').onclick=()=>run(async()=>{await BOSWorkflow.signIn($('pin').value);$('pin').value='';await initial();status('Authorized facility queues loaded.');});
  $('refresh').onclick=()=>run(async()=>{await load();if(record)await open(record.id);status('Queues refreshed.');});
  $('logout').onclick=()=>run(async()=>{await BOSWorkflow.signOut();record=null;$('detail').hidden=true;$('workspace').hidden=true;$('login').hidden=false;status('Signed out.');});
@@ -49,5 +70,6 @@
  $('upload').onclick=()=>run(async()=>{await change('evidence',{...await BOSWorkflow.photo($('photo').files[0]),kind:'after',taken_by:$('taken-by').value.trim(),note:$('photo-note').value.trim()});$('photo').value='';});
  $('complete').onclick=()=>run(()=>change('complete',{completion:$('completion-text').value.trim()}));
  for(const [id,decision] of [['approve','approved'],['reject','rejected']])$(id).onclick=()=>run(()=>change('verify',{decision,body:$('verification-comment').value.trim()}));
+ setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!busy&&BOSWorkflow.hasSession()&&(home?.user.role==='Safety Manager'||home?.user.role==='Plant Manager'))renderAlerts().catch(()=>{$('alert-state').textContent='RED alert refresh failed. Follow the site escalation procedure.';});},30000);
  if(BOSWorkflow.hasSession())run(initial);
 })();

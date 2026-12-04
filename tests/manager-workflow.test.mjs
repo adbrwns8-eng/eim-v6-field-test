@@ -87,8 +87,7 @@ try{
  plantCase=await call('complete',{id:plantCase.id,revision:plantCase.revision,completion:'Plant guard replaced'},plant);
  plantCase=await call('verify',{id:plantCase.id,revision:plantCase.revision,decision:'approved',body:'Independent rotation inspection'},rotation);
  check(plantCase.state==='closed','Rotation Manager independently verifies Plant Manager repair');
- await admin("update employees set role=null where id=$1",[id(2)]);
- await denied('ack',{id:submission.findings[0].id,revision:1},rotation);
+ await admin("update employees set role=null where id=$1",[id(2)]); await denied('ack',{id:submission.findings[0].id,revision:1},rotation);
  await admin("update employees set role='Rotation Manager' where id=$1",[id(2)]);
  check((await call('home',{},rotation)).user.can_manage===true,'Explicit Rotation Manager role spelling supported');
  await admin('delete from b23_workflow.members where employee_id=$1',[id(2)]);
@@ -112,7 +111,7 @@ try{
  await admin('alter table public.findings rename to missing_legacy_findings');
  await denied('home',{},plant,400);
  await admin('alter table public.missing_legacy_findings rename to findings');
- check((await admin("select count(*)::int as n from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='b23_workflow' and c.relkind='r' and c.relrowsecurity")).rows[0].n===7,'RLS enabled on all seven workflow tables');
+ check((await admin("select count(*)::int as n from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='b23_workflow' and c.relkind='r' and c.relrowsecurity")).rows[0].n===9,'RLS enabled on all nine workflow tables');
  check((await admin("select prosecdef from pg_proc where proname='b23_manager_workflow'")).rows[0].prosecdef===false,'Gateway is SECURITY INVOKER');
  for(const role of ['anon','authenticated']){
   await db.exec('reset role; set role '+role);
@@ -123,6 +122,43 @@ try{
  check((await x.handler(new Request('https://synthetic.invalid',{method:'GET'}))).status===405,'GET rejected');
  check((await x.handler(new Request('https://synthetic.invalid',{method:'POST',headers:{Origin:'https://untrusted.invalid'},body:'{}'}))).status===403,'Untrusted origin rejected');
  check((await request('home',{},'')).status===401,'Missing bearer rejected');
+ await admin("insert into public.employees(id,pin,first_name,last_name,active,is_manager,role,access_level,organization_id) values($1,'777777','Synthetic','Safety',true,true,'Safety Manager','manager',$2)",[id(7),id(100)]);
+ await admin('insert into b23_workflow.members values($1,$2)',[id(7),id(10)]);
+ const safety=await login('777777');
+ const mixed=['Lights: Left headlight hanging','Hydraulic Hoses: hydraulic hose leaking near hot exhaust','Brakes: parking brakes not holding','Brakes: brakes repaired and tested','Mirror: routine cosmetic marking','Brakes: brakes repaired and tested; exposed energized conductors remain','Housing: ordinary discoloration','Loose wiring near dashboard','Parking brakes do not work','No brakes','Steering not responding','Missing belt guard exposes moving rollers'];
+ const expected=['orange','red','red','yellow','yellow','red','red','orange','red','red','red','red'];
+ const hazardAnswers=pass.map((a,i)=>i<mixed.length?{status:'deficient',description:mixed[i],reported_level:i===6?'red':'yellow',...photo}:a);
+ const triageRequest={asset_id:id(20),request_id:id(207),answers:hazardAnswers};
+ const triage=await call('submit',triageRequest,employee);
+ const actual=mixed.map(description=>triage.findings.find(f=>f.description===description)?.safety_level);
+ check(JSON.stringify(actual)===JSON.stringify(expected),'Server classifies ordinary, elevated, critical and repaired conditions without lowering employee RED');
+ check(triage.findings.find(f=>f.description===mixed[0]).restriction==='Restricted pending corrective review','Non-RED classification never authorizes use');
+ const retryTriage=await call('submit',triageRequest,employee);
+ check(retryTriage.inspection_id===triage.inspection_id&&retryTriage.findings.length===mixed.length,'Safety triage rolls into existing idempotent receipt');
+ const safetyInbox=await call('red_alerts',{},safety);
+ const plantInbox=await call('red_alerts',{},plant);
+ const createdAlerts=plantInbox.alerts.filter(a=>triage.findings.some(f=>f.id===a.finding_id));
+ check(safetyInbox.alerts.length===8&&createdAlerts.length===8&&new Set(createdAlerts.map(a=>a.finding_id)).size===8,'One durable RED alert per in-scope Plant and Safety recipient survives retries');
+ check(!(await call('red_alerts',{},employee)).can_view&&(await call('red_alerts',{},other)).alerts.length===0,'Employee and other-facility manager do not receive these RED alerts');
+ const alert=safetyInbox.alerts[0];
+ await denied('red_alert_ack',{id:alert.id},plant);
+ await call('red_alert_ack',{id:alert.id},safety);
+ await call('red_alert_ack',{id:alert.id},safety);
+ check(!!(await call('red_alerts',{},safety)).alerts.find(a=>a.id===alert.id)?.acknowledged_at,'Recipient can acknowledge RED once and retrieve acknowledgment');
+ check((await admin("select count(*)::int n from b23_workflow.events where finding_id=$1 and event='red_alert_acknowledged'",[alert.finding_id])).rows[0].n===1,'Duplicate alert acknowledgment is audited once');
+ await denied('get',{id:alert.finding_id},safety);
+ await admin('delete from b23_workflow.members where employee_id=$1',[id(7)]);
+ check((await call('red_alerts',{},safety)).alerts.length===0,'Revoked facility membership removes prior RED inbox access');
+ await denied('red_alert_ack',{id:alert.id},safety);
+ const reportWithSupporting={asset_id:id(21),request_id:id(209),answers:[{status:'deficient',description:'Exposed energized conductors',reported_level:'yellow',...photo,supporting_photo:photo}]};
+ const routeCheck=await call('submit',reportWithSupporting,employee);
+ check(routeCheck.findings[0].red_alert_routing==='partial','RED receipt reports missing Safety coverage without implying delivery');
+ const rerun=await call('submit',reportWithSupporting,employee);
+ const attachments=(await call('get',{id:routeCheck.findings[0].id},employee)).evidence;
+ check(rerun.inspection_id===routeCheck.inspection_id&&attachments.length===2&&attachments.every(e=>e.kind==='before')&&attachments.some(e=>e.note==='Supporting inspection photo'&&e.data_base64.replace(/\s/g,'')===photo.data_base64),'Optional second photo persists once per inspection retry, separately from corrective evidence');
+ await denied('submit',{...reportWithSupporting,request_id:id(210),answers:[{...reportWithSupporting.answers[0],supporting_photo:{...photo,data_base64:'not-a-photo'}}]},employee,400);
+ check((await admin('select count(*)::int as n from b23_workflow.inspections where request_id=$1',[id(210)])).rows[0].n===0,'Invalid supporting photo rolls back primary photo and inspection atomically');
+
  const snapshot=await db.dumpDataDir();await db.close();closed=true;
  const restored=new PGlite({loadDataDir:snapshot});try{await restored.exec('set role service_role');const persisted=(await restored.query("select public.b23_manager_workflow('get',$1,$2::jsonb) as value",[plant,JSON.stringify({id:id(30)})])).rows[0].value;check(persisted.state==='closed'&&persisted.comments.length>=3&&persisted.evidence.some(e=>e.kind==='after')&&persisted.history.some(e=>e.event==='verify'),'Full state, comments, photos and audit survive a database snapshot/restart');}finally{await restored.close();}
  console.log(`${checks} Build 23 database/Edge workflow and security checks passed (actual migration, no legacy RPC stand-ins; pgcrypto stand-ins only).`);

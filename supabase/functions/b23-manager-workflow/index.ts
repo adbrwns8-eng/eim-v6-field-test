@@ -3,11 +3,13 @@ type Options = {project: string; serviceKey: string; transport?: typeof fetch; a
 export function createHandler({project, serviceKey, transport = fetch, allowedOrigin = 'https://adbrwns8-eng.github.io'}: Options) {
   if (!project || !serviceKey) throw new Error('Workflow service configuration required');
   return async (req: Request) => {
+    const origin=req.headers.get('Origin');
+    const permittedOrigins=allowedOrigin.split(',').map(value=>value.trim()).filter(Boolean);
     const headers = {'Content-Type':'application/json','Cache-Control':'no-store',
-      'Access-Control-Allow-Origin':allowedOrigin,'Vary':'Origin',
+      'Access-Control-Allow-Origin':origin&&permittedOrigins.includes(origin)?origin:(permittedOrigins[0]||''),'Vary':'Origin',
       'Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'POST,OPTIONS'};
     const reply = (body: unknown, status = 200) => Response.json(body, {status, headers});
-    if (req.headers.get('Origin') && req.headers.get('Origin') !== allowedOrigin) return reply({error:'Origin not allowed'},403);
+    if (origin && !permittedOrigins.includes(origin)) return reply({error:'Origin not allowed'},403);
     if (req.method === 'OPTIONS') return new Response(null,{status:204,headers});
     if (req.method !== 'POST') return reply({error:'POST required'},405);
     try {
@@ -15,7 +17,7 @@ export function createHandler({project, serviceKey, transport = fetch, allowedOr
       const text = await req.text();
       if (new TextEncoder().encode(text).length > 8000000) return reply({error:'Request too large'},413);
       const body = JSON.parse(text);
-      const actions = new Set(['login','logout','home','assets','submit','acknowledge','get','ack','comment','assign','plan','evidence','complete','verify']);
+      const actions = new Set(['login','logout','home','assets','submit','receipt','acknowledge','get','ack','comment','assign','plan','evidence','complete','verify','red_alerts','red_alert_ack']);
       if (!actions.has(body.action) || body.data === null || Array.isArray(body.data) || (body.data !== undefined && typeof body.data !== 'object')) return reply({error:'Invalid request'},400);
       let data = body.data || {};
       const token = req.headers.get('Authorization')?.replace(/^Bearer /i,'') || '';
@@ -38,4 +40,4 @@ export function createHandler({project, serviceKey, transport = fetch, allowedOr
     } catch { return reply({error:'Unable to process request'},400); }
   };
 }
-if (typeof Deno !== 'undefined') Deno.serve(createHandler({project:Deno.env.get('SUPABASE_URL')!,serviceKey:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!}));
+if (typeof Deno !== 'undefined') Deno.serve(createHandler({project:Deno.env.get('SUPABASE_URL')!,serviceKey:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,allowedOrigin:Deno.env.get('BOS_WORKFLOW_ALLOWED_ORIGINS')}));

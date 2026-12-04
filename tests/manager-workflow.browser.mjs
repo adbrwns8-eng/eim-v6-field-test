@@ -6,8 +6,8 @@ const fixture=await workflowFixture();let browser;
 const APP='https://adbrwns8-eng.github.io/eim-v6-field-test/';
 const ENDPOINT='https://abnydnnafyosrakkgajy.supabase.co/functions/v1/b23-manager-workflow';
 const LEGACY='https://abnydnnafyosrakkgajy.supabase.co/functions/v1/v6-test1-api';
-const files=new Set(['index.html','manager.html','inspection.html','corrective.html','verify.html','b23-workflow-client.js','manager-v23.js','inspection-v23.js','app-v12.js','morning-v2.js','tab-sync.js']);
-const blocked=[],errors=[],mockErrors=[];let checks=0;
+const files=new Set(['index.html','manager.html','inspection.html','corrective.html','verify.html','b23-workflow-client.js','b23-inspection-recovery.js','manager-v23.js','inspection-v23.js','app-v12.js','morning-v2.js','tab-sync.js']);
+const blocked=[],errors=[],mockErrors=[];let checks=0,dropNextInspectionResponse=false;
 const check=(value,message)=>{assert.ok(value,message);checks++;};
 try{
  browser=await chromium.launch({headless:true,...(process.env.BOS_BROWSER_EXECUTABLE?{executablePath:process.env.BOS_BROWSER_EXECUTABLE}:{})});
@@ -19,6 +19,10 @@ try{
    try{
     if(request.url()===ENDPOINT&&request.method()==='POST'){
      const response=await fixture.handler(new Request(request.url(),{method:'POST',headers:await request.allHeaders(),body:request.postData()}));
+     if(dropNextInspectionResponse&&JSON.parse(request.postData()).action==='submit'&&response.ok){
+      dropNextInspectionResponse=false;
+      return await route.fulfill({status:503,headers:Object.fromEntries(response.headers),json:{error:'Synthetic connection lost after commit'}});
+     }
      return await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
     }
     if(url.origin===new URL(LEGACY).origin&&url.pathname===new URL(LEGACY).pathname&&request.method()==='POST'){
@@ -47,10 +51,32 @@ try{
  const employee=await page();await employee.goto(APP+'inspection.html?mode=vehicle');
  await employee.locator('#pin').fill('444444');await employee.getByRole('button',{name:'CONTINUE',exact:true}).click();
  await employee.locator('#equipment').selectOption(id(20));await employee.getByRole('button',{name:'BEGIN INSPECTION',exact:true}).click();
- for(let i=0;i<16;i++)await employee.locator('.item').nth(i).getByRole('button',{name:i===3?'DEFICIENT':'PASS',exact:true}).click();
- await employee.locator('.dtext').nth(3).fill('Synthetic loose body guard');
- await employee.locator('.dphoto').nth(3).setInputFiles({name:'before.png',mimeType:'image/png',buffer:Buffer.from(photo.data_base64,'base64')});
- await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();await employee.locator('#result:not(.hidden)').waitFor();
+ const brakeRow=8;
+ for(let i=0;i<16;i++)await employee.locator('.item').nth(i).getByRole('button',{name:i===brakeRow?'DEFICIENT':'PASS',exact:true}).click();
+ await employee.locator('.dtext').nth(brakeRow).fill('Brakes failed and will not hold');
+ await employee.locator('.dlevel').nth(brakeRow).selectOption('yellow');
+ const largeCameraPhoto=Buffer.from(await employee.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=1050;canvas.height=1050;
+  const context=canvas.getContext('2d'),img=context.createImageData(canvas.width,canvas.height);
+  let rng=123456789;
+  for(let i=0;i<img.data.length;i+=4){
+   for(let k=0;k<3;k++){rng^=rng<<13;rng^=rng>>>17;rng^=rng<<5;img.data[i+k]=rng&255;}
+   img.data[i+3]=255;
+  }
+  context.putImageData(img,0,0);return canvas.toDataURL('image/png').split(',')[1];
+ }),'base64');
+ assert.ok(largeCameraPhoto.length>300000,'Fixture exceeds camera photo compression target');
+ await employee.locator('.dphoto').nth(brakeRow).setInputFiles({name:'before.png',mimeType:'image/png',buffer:largeCameraPhoto});
+ dropNextInspectionResponse=true;
+ await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();
+ await employee.getByText(/retry the same inspection without creating a duplicate/i).waitFor();
+ const storedMarker=await employee.evaluate(()=>JSON.parse(sessionStorage.getItem('bosB23PendingInspectionV1')));
+ check(Object.keys(storedMarker).sort().join(',')==='at,id,mode','Browser keeps only the receipt marker, not inspection answers or photos');
+ await employee.reload();await employee.locator('#result:not(.hidden)').waitFor();
+ check((await fixture.db.query('select count(*)::int as n from b23_workflow.inspections')).rows[0].n===1,'Reload recovered a committed inspection without a second insert');
+ check((await employee.locator('#severity').textContent()).includes('RED'),'Browser shows authoritative RED after the employee selects YELLOW for failed brakes');
+ const beforeEvidence=(await fixture.db.query("select mime, octet_length(bytes) as size from b23_workflow.evidence where kind='before'")).rows[0];
+ check(beforeEvidence.mime==='image/jpeg'&&beforeEvidence.size<=300000,'Large camera photo is converted and persisted under the browser evidence size target');
  await employee.getByRole('button',{name:'I UNDERSTAND',exact:true}).click();await employee.locator('#done:not(.hidden)').waitFor();
  const findingId=(await fixture.db.query('select id from b23_workflow.findings where source_id is null')).rows[0].id;
  check(!!findingId,'Employee browser submission persisted');
@@ -63,6 +89,9 @@ try{
  check(await plant.locator('#badge').textContent()==='—','Failed counter request is unavailable, never a false zero');
  await plant.context().unroute(ENDPOINT,unavailable);
  await plant.goto(APP+'manager.html?finding='+findingId);await plant.locator('#detail').waitFor();
+ await plant.getByRole('button',{name:'Acknowledge RED alert',exact:true}).waitFor();
+ await click(plant,'Acknowledge RED alert');
+ check(await plant.locator('#alert-list').innerText().then(t=>t.includes('Acknowledged')),'RED inbox acknowledges only its own notification from a real browser flow');
  await click(plant,'Acknowledge management responsibility');
  await plant.locator('#starts').fill('2030-01-01T09:00');await plant.locator('#due').fill('2030-01-02T17:00');
  await plant.locator('#assignee').selectOption(id(2));await click(plant,'Assign / route');
