@@ -26,6 +26,25 @@ for (const k of data.keys()) data.set(k,JSON.stringify({id:requestID,mode:'vehic
 assert.equal(again.read('vehicle'),null);
 assert.equal(data.size,0);
 
+const draft={request_id:requestID,answers:[{data_base64:'synthetic-photo'}]};
+const saved={inspection_id:id(92002),findings:[]};
+for (const [checkFirst, receipt, expected] of [
+ [false,null,['submit']], [true,saved,['receipt']], [true,null,['receipt','submit']],
+]){
+ const actions=[];
+ const api=async (action,payload)=>{
+  actions.push(action);
+  if(action==='receipt'){assert.deepEqual({...payload},{request_id:requestID});return {receipt};}
+  assert.equal(payload,draft);return saved;
+ };
+ assert.equal(await again.submit(api,draft,checkFirst),saved);
+ assert.deepEqual(actions,expected);
+}
+const receiptFailure=Object.assign(Error('Service unavailable'),{retryable:true});
+await assert.rejects(again.submit(async action=>{
+ assert.equal(action,'receipt');throw receiptFailure;
+},draft,true),e=>e===receiptFailure);
+
 const app=await workflowFixture();
 try {
  const worker=await app.login('444444');

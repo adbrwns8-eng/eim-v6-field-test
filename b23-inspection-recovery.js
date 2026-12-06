@@ -25,5 +25,12 @@ window.BOSInspectionRecovery = (() => {
    return true;
   } catch {return false;}
  }
- return {read,remember,clear};
+ async function submit(api,pending,checkFirst=false) {
+  if(checkFirst){
+   const status=await api('receipt',{request_id:pending.request_id});
+   if(status.receipt)return status.receipt;
+  }
+  return api('submit',pending);
+ }
+ return {read,remember,clear,submit};
 })();

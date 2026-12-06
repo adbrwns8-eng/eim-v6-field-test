@@ -5,7 +5,7 @@
  const recovery=window.BOSInspectionRecovery;
  const labels=['Lights / Reflectors','Steps / Access Points','Handrails / Grab Handles','Fenders / Body Condition','Mirrors / Windows / Visibility','Tires / Wheels / Tracks','Fluid Levels / Leaks','Hydraulic Hoses / Lines','Brakes / Parking Brake','Steering / Controls','Horn / Backup Alarm','Seat Belt / Operator Restraint','Fire Extinguisher','Guards / Shields','Attachments / Couplers','General Housekeeping / Cab'];
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- let assets=[],answers={},inspection,requestId=crypto.randomUUID(),busy=false,pending=null;
+ let assets=[],answers={},inspection,requestId=crypto.randomUUID(),busy=false,pending=null,pendingUncertain=false;
  const levelOptions='<option value="">Choose a severity</option><option value="yellow">YELLOW — corrective action</option><option value="orange">ORANGE — prompt review</option><option value="red">RED — immediate danger / out of service</option>';
  const levels={yellow:1,orange:2,red:3};
  const lockForm=locked=>document.querySelectorAll('#checklist input,#checklist textarea,#checklist select,#checklist button,#description,#reported-level,#photo,#supporting-photo').forEach(el=>{el.disabled=locked;});
@@ -71,7 +71,8 @@
    }
    const retain=recovery?.remember(mode,requestId);
    try{
-    const result=await api('submit',pending);pending=null;
+    const result=await (recovery?.submit?recovery.submit(api,pending,pendingUncertain):api('submit',pending));
+    pending=null;pendingUncertain=false;
     displayReceipt(result);
    }catch(error){
     if(!error.retryable && /retry differs/i.test(error.message)){
@@ -81,7 +82,7 @@
     if(!retain&&error.retryable)error.message+=' Reload recovery is unavailable; keep this tab open.';
     throw error;
    }
-  }catch(error){if(pending&&error.retryable){lockForm(true);message.textContent=error.message+' Tap submit again to retry the same inspection without creating a duplicate.';}else{pending=null;lockForm(false);message.textContent=error.message;}}finally{busy=false;button.disabled=false;}
+  }catch(error){if(pending&&error.retryable){pendingUncertain=true;lockForm(true);message.textContent=error.message+' Tap submit again to check whether it saved before resending your photos. For urgent hazards, follow site procedures now; do not wait for the app.';}else{pending=null;pendingUncertain=false;lockForm(false);message.textContent=error.message;}}finally{busy=false;button.disabled=false;}
  }
  function displayReceipt(result){
    inspection=result.inspection_id;
