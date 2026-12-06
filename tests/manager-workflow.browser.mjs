@@ -7,7 +7,7 @@ const APP='https://adbrwns8-eng.github.io/eim-v6-field-test/';
 const ENDPOINT='https://abnydnnafyosrakkgajy.supabase.co/functions/v1/b23-manager-workflow';
 const LEGACY='https://abnydnnafyosrakkgajy.supabase.co/functions/v1/v6-test1-api';
 const files=new Set(['index.html','manager.html','inspection.html','corrective.html','verify.html','b23-workflow-client.js','b23-inspection-recovery.js','manager-v23.js','inspection-v23.js','app-v12.js','morning-v2.js','tab-sync.js']);
-const blocked=[],errors=[],mockErrors=[];let checks=0,dropNextInspectionResponse=false;
+const blocked=[],errors=[],mockErrors=[],workflowActions=[];let checks=0,dropNextInspectionResponse=false;
 const check=(value,message)=>{assert.ok(value,message);checks++;};
 try{
  browser=await chromium.launch({headless:true,...(process.env.BOS_BROWSER_EXECUTABLE?{executablePath:process.env.BOS_BROWSER_EXECUTABLE}:{})});
@@ -18,6 +18,7 @@ try{
    const request=route.request(),url=new URL(request.url());
    try{
     if(request.url()===ENDPOINT&&request.method()==='POST'){
+     workflowActions.push(JSON.parse(request.postData()).action);
      const response=await fixture.handler(new Request(request.url(),{method:'POST',headers:await request.allHeaders(),body:request.postData()}));
      if(dropNextInspectionResponse&&JSON.parse(request.postData()).action==='submit'&&response.ok){
       dropNextInspectionResponse=false;
@@ -69,9 +70,13 @@ try{
  await employee.locator('.dphoto').nth(brakeRow).setInputFiles({name:'before.png',mimeType:'image/png',buffer:largeCameraPhoto});
  dropNextInspectionResponse=true;
  await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();
- await employee.getByText(/retry the same inspection without creating a duplicate/i).waitFor();
+ await employee.getByText(/check whether it saved before resending your photos/i).waitFor();
  const storedMarker=await employee.evaluate(()=>JSON.parse(sessionStorage.getItem('bosB23PendingInspectionV1')));
  check(Object.keys(storedMarker).sort().join(',')==='at,id,mode','Browser keeps only the receipt marker, not inspection answers or photos');
+ const beforeRetry=workflowActions.length;
+ await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();
+ await employee.locator('#result:not(.hidden)').waitFor();
+ check(JSON.stringify(workflowActions.slice(beforeRetry))==='["receipt"]','Same-tab retry requests only a receipt once photos were saved');
  await employee.reload();await employee.locator('#result:not(.hidden)').waitFor();
  check((await fixture.db.query('select count(*)::int as n from b23_workflow.inspections')).rows[0].n===1,'Reload recovered a committed inspection without a second insert');
  check((await employee.locator('#severity').textContent()).includes('RED'),'Browser shows authoritative RED after the employee selects YELLOW for failed brakes');
