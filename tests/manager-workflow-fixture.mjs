@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {createHandler} from '../supabase/functions/b23-manager-workflow/index.ts';
 export const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 export const photo={mime:'image/png',data_base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6N8AAAAASUVORK5CYII='};
-export async function workflowFixture(){
+export async function workflowFixture({reportingOwnership=true}={}){
  const db=await fixture();
  await db.exec(`alter table public.employees add role text, add access_level text, add organization_id uuid;
  create table public.mines(id uuid primary key,name text,organization_id uuid,active boolean);
@@ -18,6 +18,7 @@ export async function workflowFixture(){
  insert into public.mines values('${id(10)}','Synthetic Plant A','${id(100)}',true),('${id(11)}','Synthetic Plant B','${id(100)}',true),('${id(12)}','Other Organization','${id(101)}',true);`);
  await db.exec(await readFile(new URL('../supabase/migrations/b23_manager_workflow.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../supabase/migrations/b23_safety_triage.sql',import.meta.url),'utf8'));
+ if(reportingOwnership)await db.exec(await readFile(new URL('../supabase/migrations/b23_z_reporting_ownership.sql',import.meta.url),'utf8'));
  await db.exec(`insert into b23_workflow.members values('${id(1)}','${id(10)}'),('${id(2)}','${id(10)}'),('${id(3)}','${id(10)}'),('${id(4)}','${id(10)}'),('${id(5)}','${id(11)}'),('${id(6)}','${id(12)}');
  insert into b23_workflow.assets values('${id(20)}','${id(10)}','vehicle','TRUCK-A','Synthetic truck'),('${id(21)}','${id(10)}','plant','PLANT-A','Synthetic conveyor'),('${id(22)}','${id(11)}','vehicle','TRUCK-B','Other site truck'),('${id(23)}','${id(12)}','vehicle','OTHER-ORG','Other organization');
  insert into public.findings values('${id(30)}','${id(100)}','${id(20)}',null,'${id(10)}','Historical unassigned mirror deficiency','open','moderate','yellow');

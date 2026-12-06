@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Additive BOS EIM onboarding test and permission checks",
   "scripts": {
-    "test": "node --check onboarding-pilot.js && node --check b23-workflow-client.js && node --check manager-v23.js && node --check inspection-v23.js && node --check app-v12.js && node tests/database.test.mjs && node tests/ui.test.mjs && node tests/manager-workflow.test.mjs && node tests/b23-two-site-smoke.mjs && node tests/b23-deficiency-classifier.test.mjs && node tests/b23-role-matrix.test.mjs && node tests/b23-capacity-functional.mjs && node tests/b23-inspection-receipt.test.mjs",
+    "test": "node --check onboarding-pilot.js && node --check b23-workflow-client.js && node --check manager-v23.js && node --check inspection-v23.js && node --check app-v12.js && node tests/database.test.mjs && node tests/ui.test.mjs && node tests/manager-workflow.test.mjs && node tests/b23-two-site-smoke.mjs && node tests/b23-deficiency-classifier.test.mjs && node tests/b23-role-matrix.test.mjs && node tests/b23-capacity-functional.mjs && node tests/b23-inspection-receipt.test.mjs && node tests/b23-reporting-ownership.test.mjs",
     "test:browser": "node tests/browser.test.mjs && node tests/manager-workflow.browser.mjs"
   },
   "repository": {

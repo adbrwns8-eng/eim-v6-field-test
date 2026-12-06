@@ -9,6 +9,7 @@ on:
       - "package-lock.json"
       - "tests/**"
       - "supabase/functions/**"
+      - "supabase/migrations/**"
       - "b23-workflow-client.js"
       - "manager-v23.js"
       - "inspection-v23.js"
