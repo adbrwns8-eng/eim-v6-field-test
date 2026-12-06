@@ -4,6 +4,7 @@ export function classifyDeficiency(description, selected='yellow') {
  const repaired=/^(?:[a-z /]+: )?(?:(?:parking|service) )?brakes? (?:were )?(?:repaired|replaced|fixed|corrected) and (?:tested|verified)(?: successfully)?[.!]?$/.test(s);
  const critical=[
   /\bbrakes?\b.{0,38}\b(?:failed|failure|not holding|inoperative|not working|do not work|does not work|no pressure|won't hold|will not hold|cannot hold|can't stop)\b/,
+  /\b(?:failed|inoperative|nonfunctional|non-functional) (?:(?:parking|service) brakes?|brakes)\b(?! (?:light|lights|lamp|lamps|indicator|sensor|switch)\b)/,
   /\b(?:no brakes|loss of (?:steering|braking) (?:control|response)|lost (?:steering|braking)|cannot steer|can't steer|uncontrolled movement|runaway|rollaway|roll away|arc flash|arcing|electrocution|electrical shock|structural collapse|imminent collapse|immediate danger)\b/,
   /\bsteering\b.{0,38}\b(?:failed|inoperative|not responding|unresponsive|control lost|will not turn)\b/,
   /\b(?:live|energized)\b.{0,50}\b(?:exposed|bare|loose|damaged|electrical|wire|wires|wiring|conductor|conductors)\b/,

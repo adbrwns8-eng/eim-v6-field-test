@@ -12,3 +12,12 @@ for(const [description,expected] of cases)assert.equal(classifyDeficiency(descri
 assert.equal(classifyDeficiency('brakes repaired and tested','red').severity,'red','No automatic downgrade');
 assert.equal(classifyDeficiency('exposed live wires','yellow').stopUseReview,true);
 console.log('Deficiency classification advisory tests passed');
+
+for (const [description, level] of [
+ ['Failed service brakes, fictional test only', 'red'],
+ ['Inoperative parking brake', 'red'],
+ ['Non-functional brakes', 'red'],
+ ['Failed brake light', 'yellow'],
+ ['Failed service brake indicator', 'yellow'],
+ ['Service brakes were repaired and verified successfully.', 'yellow'],
+]) assert.equal(classifyDeficiency(description, 'yellow').suggested,level,description);

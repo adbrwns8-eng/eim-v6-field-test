@@ -32,6 +32,7 @@ begin
  -- No broad 'fixed' or 'tested' suppression: an independent incident in the same report still wins.
  if s ~ '^([[:alpha:] /]+: )?(parking |service )?brakes? (were )?(repaired|replaced|fixed|corrected) and (tested|verified)( successfully)?[.!]?$' then return 'yellow'; end if;
  if s ~ '\mbrakes?\M.{0,38}\m(failed|failure|not holding|inoperative|not working|do not work|does not work|no pressure|won''t hold|will not hold|cannot hold|can''t stop)\M'
+ or s ~ '\m(failed|inoperative|nonfunctional|non-functional) ((parking|service) brakes?|brakes)\M(?! (light|lights|lamp|lamps|indicator|sensor|switch)\M)'
  or s ~ '\m(no brakes|loss of (steering|braking) (control|response)|lost (steering|braking)|cannot steer|can''t steer|uncontrolled movement|runaway|rollaway|roll away|arc flash|arcing|electrocution|electrical shock|structural collapse|imminent collapse|immediate danger)\M'
  or s ~ '\msteering\M.{0,38}\m(failed|inoperative|not responding|unresponsive|control lost|will not turn)\M'
  or s ~ '\m(live|energized)\M.{0,50}\m(exposed|bare|loose|damaged|electrical|wire|wires|wiring|conductor|conductors)\M'

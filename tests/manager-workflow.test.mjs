@@ -125,6 +125,12 @@ try{
  await admin("insert into public.employees(id,pin,first_name,last_name,active,is_manager,role,access_level,organization_id) values($1,'777777','Synthetic','Safety',true,true,'Safety Manager','manager',$2)",[id(7),id(100)]);
  await admin('insert into b23_workflow.members values($1,$2)',[id(7),id(10)]);
  const safety=await login('777777');
+ const reverseBrakeChecks=[['Failed service brakes','red'],['Inoperative parking brake','red'],['Non-functional brakes','red'],['Failed brake light','yellow'],['Failed service brake indicator','yellow'],['Service brakes were repaired and verified successfully.','yellow']];
+ for(const [description,expected] of reverseBrakeChecks){
+  const actual=(await admin('select b23_workflow.suggest_safety_level($1) as level',[description])).rows[0].level;
+  check(actual===expected,'Server classifies reversed brake phrase: '+description);
+ }
+
  const mixed=['Lights: Left headlight hanging','Hydraulic Hoses: hydraulic hose leaking near hot exhaust','Brakes: parking brakes not holding','Brakes: brakes repaired and tested','Mirror: routine cosmetic marking','Brakes: brakes repaired and tested; exposed energized conductors remain','Housing: ordinary discoloration','Loose wiring near dashboard','Parking brakes do not work','No brakes','Steering not responding','Missing belt guard exposes moving rollers'];
  const expected=['orange','red','red','yellow','yellow','red','red','orange','red','red','red','red'];
  const hazardAnswers=pass.map((a,i)=>i<mixed.length?{status:'deficient',description:mixed[i],reported_level:i===6?'red':'yellow',...photo}:a);
