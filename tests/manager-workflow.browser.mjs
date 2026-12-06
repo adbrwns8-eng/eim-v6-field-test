@@ -93,6 +93,9 @@ try{
  await click(plant,'Acknowledge RED alert');
  check(await plant.locator('#alert-list').innerText().then(t=>t.includes('Acknowledged')),'RED inbox acknowledges only its own notification from a real browser flow');
  await click(plant,'Acknowledge management responsibility');
+ await plant.getByRole('button',{name:'Assign / route',exact:true}).click();
+ check(await plant.locator('#starts[aria-invalid="true"]').count()===1&&await plant.locator('#due[aria-invalid="true"]').count()===1,'Both missing assignment dates are highlighted');
+ check(await plant.locator('#starts').evaluate(el=>el===document.activeElement),'First missing date receives focus');
  await plant.locator('#starts').fill('2030-01-01T09:00');await plant.locator('#due').fill('2030-01-02T17:00');
  await plant.locator('#assignee').selectOption(id(2));await click(plant,'Assign / route');
  await plant.locator('#comment').fill('<img src=x onerror=alert(1)> use isolation controls');await click(plant,'Save comment');
@@ -110,7 +113,16 @@ try{
  const selfDenied=await rotation.evaluate(async findingId=>{try{const f=await BOSWorkflow.api('get',{id:findingId});await BOSWorkflow.api('verify',{id:f.id,revision:f.revision,decision:'approved',body:'Bypass'});return false;}catch{return true;}},findingId);
  check(selfDenied,'Direct API self-verification bypass rejected');
  await plant.goto(APP+'manager.html?finding='+findingId);await plant.locator('#verification').waitFor();
- await plant.locator('#verification-comment').fill('Independently inspected guard mounting');await click(plant,'Approve and close');
+ await plant.locator('#approve').click();
+ check(await plant.locator('#verification-comment[aria-invalid="true"]').count()===1,'Missing verification comment is marked invalid');
+ check(await plant.locator('#verification-comment').evaluate(el=>el===document.activeElement),'Verification comment receives focus');
+ check(await plant.locator('#verification-comment-warning').isVisible(),'Verification comment warning is visible beside field');
+ check(await plant.locator('#state').textContent()==='awaiting_verification','Blank approval does not close the finding');
+ await plant.locator('#reject').click();
+ check(await plant.locator('#verification-comment[aria-invalid="true"]').count()===1,'Reject for rework also requires a verification comment');
+ await plant.locator('#verification-comment').fill('Independently inspected guard mounting');
+ check(await plant.locator('#verification-comment[aria-invalid="true"]').count()===0,'Entering the comment clears the warning');
+await click(plant,'Approve and close');
  check(await plant.locator('#state').textContent()==='closed','Independent Plant Manager closure persisted');
  await plant.reload();await plant.locator('#detail').waitFor();
  check(await plant.locator('#state').textContent()==='closed'&&await plant.locator('#photos img').count()===2,'Closed status and both photos survive reload');
