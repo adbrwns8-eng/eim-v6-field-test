@@ -3,11 +3,13 @@ import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {workflowFixture,id,photo} from './manager-workflow-fixture.mjs';
 const fixture=await workflowFixture();let browser;
-const APP='https://adbrwns8-eng.github.io/eim-v6-field-test/';
-const ENDPOINT='https://abnydnnafyosrakkgajy.supabase.co/functions/v1/b23-manager-workflow';
+const binaryPreview=process.env.BOS_TEST_BINARY_STAGE==='1';
+const APP=binaryPreview?'https://bos-build23-staging-ilsmlkl1d-adbrwns8-1393.vercel.app/':'https://adbrwns8-eng.github.io/eim-v6-field-test/';
+const ENDPOINT='https://'+(binaryPreview?'gozfmtzbblkoypzbwvbu':'abnydnnafyosrakkgajy')+'.supabase.co/functions/v1/b23-manager-workflow';
+const BINARY=ENDPOINT+'-qa-photo-binary';
 const LEGACY='https://abnydnnafyosrakkgajy.supabase.co/functions/v1/v6-test1-api';
 const files=new Set(['index.html','manager.html','inspection.html','corrective.html','verify.html','b23-workflow-client.js','b23-inspection-recovery.js','manager-v23.js','inspection-v23.js','app-v12.js','morning-v2.js','tab-sync.js']);
-const blocked=[],errors=[],mockErrors=[],workflowActions=[];let checks=0,dropNextInspectionResponse=false;
+const blocked=[],errors=[],mockErrors=[],workflowActions=[],workflowDestinations=[];let checks=0,dropNextInspectionResponse=false;
 const check=(value,message)=>{assert.ok(value,message);checks++;};
 try{
  browser=await chromium.launch({headless:true,...(process.env.BOS_BROWSER_EXECUTABLE?{executablePath:process.env.BOS_BROWSER_EXECUTABLE}:{})});
@@ -17,8 +19,11 @@ try{
   await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    try{
-    if(request.url()===ENDPOINT&&request.method()==='POST'){
-     workflowActions.push(JSON.parse(request.postData()).action);
+    if((request.url()===ENDPOINT||(binaryPreview&&request.url()===BINARY))&&request.method()==='POST'){
+     const {action}=JSON.parse(request.postData());
+     if(request.url()===BINARY&&action!=='submit')throw Error('Only submit may enter binary QA route');
+     workflowActions.push(action);
+     workflowDestinations.push(request.url());
      const response=await fixture.handler(new Request(request.url(),{method:'POST',headers:await request.allHeaders(),body:request.postData()}));
      if(dropNextInspectionResponse&&JSON.parse(request.postData()).action==='submit'&&response.ok){
       dropNextInspectionResponse=false;
@@ -49,7 +54,7 @@ try{
  }
  const click=async(p,name)=>{await p.getByRole('button',{name,exact:true}).click();await p.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).some(b=>b.disabled));};
  const signin=async(p,pin)=>{await p.locator('#pin').fill(pin);await click(p,'Sign in');await p.locator('#workspace').waitFor();};
- const employee=await page();await employee.goto(APP+'inspection.html?mode=vehicle');
+ const employee=await page();await employee.goto(APP+'inspection.html?mode=vehicle'+(binaryPreview?'&photo-transport=binary':''));
  await employee.locator('#pin').fill('444444');await employee.getByRole('button',{name:'CONTINUE',exact:true}).click();
  await employee.locator('#equipment').selectOption(id(20));await employee.getByRole('button',{name:'BEGIN INSPECTION',exact:true}).click();
  const brakeRow=8;
@@ -68,21 +73,26 @@ try{
  }),'base64');
  assert.ok(largeCameraPhoto.length>300000,'Fixture exceeds camera photo compression target');
  await employee.locator('.dphoto').nth(brakeRow).setInputFiles({name:'before.png',mimeType:'image/png',buffer:largeCameraPhoto});
+ if(binaryPreview)await employee.locator('.dsupporting').nth(brakeRow).setInputFiles({name:'context.png',mimeType:'image/png',buffer:Buffer.from(photo.data_base64,'base64')});
  dropNextInspectionResponse=true;
  await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();
  await employee.getByText(/check whether it saved before resending your photos/i).waitFor();
  const storedMarker=await employee.evaluate(()=>JSON.parse(sessionStorage.getItem('bosB23PendingInspectionV1')));
  check(Object.keys(storedMarker).sort().join(',')==='at,id,mode','Browser keeps only the receipt marker, not inspection answers or photos');
+ const firstSubmit=workflowActions.indexOf('submit');
+ check(workflowDestinations[firstSubmit]===(binaryPreview?BINARY:ENDPOINT),'Browser uses the opted-in endpoint for one eligible submission');
  const beforeRetry=workflowActions.length;
  await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();
  await employee.locator('#result:not(.hidden)').waitFor();
  check(JSON.stringify(workflowActions.slice(beforeRetry))==='["receipt"]','Same-tab retry requests only a receipt once photos were saved');
+ check(workflowDestinations[beforeRetry]===ENDPOINT,'Lost-response receipt goes through the authoritative ordinary route');
  await employee.reload();await employee.locator('#result:not(.hidden)').waitFor();
  check((await fixture.db.query('select count(*)::int as n from b23_workflow.inspections')).rows[0].n===1,'Reload recovered a committed inspection without a second insert');
  check((await employee.locator('#severity').textContent()).includes('RED'),'Browser shows authoritative RED after the employee selects YELLOW for failed brakes');
- const beforeEvidence=(await fixture.db.query("select mime, octet_length(bytes) as size from b23_workflow.evidence where kind='before'")).rows[0];
+ const beforeEvidence=(await fixture.db.query("select mime, octet_length(bytes) as size from b23_workflow.evidence where kind='before' and mime='image/jpeg'")).rows[0];
  check(beforeEvidence.mime==='image/jpeg'&&beforeEvidence.size<=300000,'Large camera photo is converted and persisted under the browser evidence size target');
  await employee.getByRole('button',{name:'I UNDERSTAND',exact:true}).click();await employee.locator('#done:not(.hidden)').waitFor();
+ if(binaryPreview)check(Number((await fixture.db.query("select count(*) from b23_workflow.evidence where kind='before'")).rows[0].count)===2,'Primary and supporting photos survive the browser submit.');
  const findingId=(await fixture.db.query('select id from b23_workflow.findings where source_id is null')).rows[0].id;
  check(!!findingId,'Employee browser submission persisted');
  const plant=await page();await plant.goto(APP);
@@ -130,23 +140,24 @@ try{
 await click(plant,'Approve and close');
  check(await plant.locator('#state').textContent()==='closed','Independent Plant Manager closure persisted');
  await plant.reload();await plant.locator('#detail').waitFor();
- check(await plant.locator('#state').textContent()==='closed'&&await plant.locator('#photos img').count()===2,'Closed status and both photos survive reload');
+ check(await plant.locator('#state').textContent()==='closed'&&await plant.locator('#photos img').count()===(binaryPreview?3:2),'Closed status and all before/after photos survive reload');
  check(await plant.locator('#history').innerText().then(t=>t.includes('verify')),'Audit history rendered');
  const outsider=await page();await outsider.goto(APP+'manager.html');await signin(outsider,'555555');
  check(await outsider.locator('#queue .open').count()===0,'Other-facility manager sees no restricted findings');
  check(await outsider.evaluate(async findingId=>{try{await BOSWorkflow.api('get',{id:findingId});return false;}catch{return true;}},findingId),'Cross-facility direct read denied');
  check(await employee.evaluate(async findingId=>{try{const f=await BOSWorkflow.api('get',{id:findingId});await BOSWorkflow.api('comment',{id:findingId,revision:f.revision,body:'unauthorized'});return false;}catch{return true;}},findingId),'Employee direct edit denied');
- await employee.goto(APP+'inspection.html?mode=vehicle');await employee.locator('#equipment').selectOption(id(20));await employee.getByRole('button',{name:'BEGIN INSPECTION',exact:true}).click();
+ await employee.goto(APP+'inspection.html?mode=vehicle'+(binaryPreview?'&photo-transport=binary':''));await employee.locator('#equipment').selectOption(id(20));await employee.getByRole('button',{name:'BEGIN INSPECTION',exact:true}).click();
  for(let i=0;i<16;i++)await employee.locator('.item').nth(i).getByRole('button',{name:'PASS',exact:true}).click();
  await employee.getByRole('button',{name:'FINISH INSPECTION',exact:true}).click();await employee.getByText('All-pass / N/A inspection saved.',{exact:true}).waitFor();checks++;
+ check(workflowDestinations[workflowActions.lastIndexOf('submit')]===ENDPOINT,'All-pass stays on the established path even with the staging switch');
  check((await fixture.db.query('select count(*) as n from b23_workflow.inspections')).rows[0].n===2,'All-pass and deficient inspections both persisted');
  await plant.goto(APP+'corrective.html?fid='+findingId);await plant.locator('#detail').waitFor();
  check(new URL(plant.url()).pathname.endsWith('/manager.html'),'Legacy corrective entry redirects to authenticated manager workflow');
  check(await plant.locator('#inspections').innerText().then(t=>t.includes('0 deficiency finding(s)')),'All-pass inspection visible in authorized manager history');
  check(!await plant.evaluate(()=>document.documentElement.scrollWidth>innerWidth),'Mobile layout fits');
- await plant.screenshot({path:'tests/build23-mobile-qa.png',fullPage:true});
+ await plant.screenshot({path:'tests/build23-mobile-'+(binaryPreview?'photo-stage':'qa')+'.png',fullPage:true});
  await plant.setViewportSize({width:1280,height:900});check(!await plant.evaluate(()=>document.documentElement.scrollWidth>innerWidth),'Desktop layout fits');
- await plant.screenshot({path:'tests/build23-desktop-qa.png',fullPage:true});
+ await plant.screenshot({path:'tests/build23-desktop-'+(binaryPreview?'photo-stage':'qa')+'.png',fullPage:true});
  check(await plant.evaluate(async()=>{try{await fetch('https://blocked.invalid/probe');return false;}catch{return true;}}),'Default-deny HTTP isolation probe blocked');
  assert.deepEqual(blocked,['https://blocked.invalid/probe']);
  check(await plant.evaluate(()=>new Promise(resolve=>{const socket=new WebSocket('wss://blocked.invalid/probe');socket.onclose=()=>resolve(true);socket.onerror=()=>resolve(true);setTimeout(()=>resolve(false),3000);})), 'WebSocket isolation probe blocked');

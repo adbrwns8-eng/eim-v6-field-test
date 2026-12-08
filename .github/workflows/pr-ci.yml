@@ -28,3 +28,5 @@ jobs:
         run: npm test
       - name: Run isolated browser tests
         run: npm run test:browser
+      - name: Staging photo transport browser regression
+        run: npm run test:browser:photo-stage

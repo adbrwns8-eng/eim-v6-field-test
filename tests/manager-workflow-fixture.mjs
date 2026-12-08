@@ -23,7 +23,7 @@ export async function workflowFixture({reportingOwnership=true}={}){
  insert into b23_workflow.assets values('${id(20)}','${id(10)}','vehicle','TRUCK-A','Synthetic truck'),('${id(21)}','${id(10)}','plant','PLANT-A','Synthetic conveyor'),('${id(22)}','${id(11)}','vehicle','TRUCK-B','Other site truck'),('${id(23)}','${id(12)}','vehicle','OTHER-ORG','Other organization');
  insert into public.findings values('${id(30)}','${id(100)}','${id(20)}',null,'${id(10)}','Historical unassigned mirror deficiency','open','moderate','yellow');
  set role service_role;`);
- const handler=createHandler({project:'https://synthetic.invalid',serviceKey:'synthetic-not-a-credential',transport:async(url,options)=>{
+ const handler=createHandler({project:'https://synthetic.invalid',serviceKey:'synthetic-not-a-credential',allowedOrigin:'https://adbrwns8-eng.github.io,https://bos-build23-staging-ilsmlkl1d-adbrwns8-1393.vercel.app',transport:async(url,options)=>{
   if(url!=='https://synthetic.invalid/rest/v1/rpc/b23_manager_workflow')throw Error('Unexpected network target');
   const body=JSON.parse(options.body);
   try{const {rows}=await db.query('select public.b23_manager_workflow($1,$2,$3::jsonb) as value',[body.p_action,body.p_token,JSON.stringify(body.p_data)]);return Response.json(rows[0].value);}

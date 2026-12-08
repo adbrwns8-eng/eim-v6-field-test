@@ -5,12 +5,42 @@ window.BOSWorkflow = (() => {
   /^bos-build23-staging-[a-z0-9-]+-adbrwns8-1393[.]vercel[.]app$/.test(host);
  const project=stagingHost?'gozfmtzbblkoypzbwvbu':host==='adbrwns8-eng.github.io'?'abnydnnafyosrakkgajy':null;
  const endpoint=project?'https://'+project+'.supabase.co/functions/v1/b23-manager-workflow':null;
+ // Explicitly scoped experiment. Server-side QA membership remains authoritative.
+ const binaryHosts=new Set([
+  'bos-build23-staging-ilsmlkl1d-adbrwns8-1393.vercel.app',
+  'bos-build23-staging-73uqvkfn6-adbrwns8-1393.vercel.app'
+ ]);
+ const optIn=new URLSearchParams(location.search).getAll('photo-transport');
+ const binaryEndpoint=stagingHost&&binaryHosts.has(host)&&location.protocol==='https:'&&!location.port&&
+  /\/inspection[.]html$/.test(location.pathname)&&optIn.length===1&&optIn[0]==='binary'
+  ? 'https://'+project+'.supabase.co/functions/v1/b23-manager-workflow-qa-photo-binary' : null;
+ const isPhoto=value=>value&&['image/jpeg','image/png'].includes(value.mime)&&typeof value.data_base64==='string'&&
+  value.data_base64.length>0&&value.data_base64.length<=2796204;
+ function supportsBinary(data){
+  if(!data || Object.keys(data).some(key=>!['asset_id','request_id','answers'].includes(key))||
+    !Array.isArray(data.answers)||![1,16].includes(data.answers.length))return false;
+  let deficient=0;
+  for(const row of data.answers){
+   if(!row||!['pass','na','deficient'].includes(row.status))return false;
+   if(row.status!=='deficient'){
+    if(Object.hasOwn(row,'data_base64')||Object.hasOwn(row,'supporting_photo'))return false;
+    continue;
+   }
+   if(++deficient>1||!isPhoto(row))return false;
+   if(Object.hasOwn(row,'supporting_photo')&&(!isPhoto(row.supporting_photo)||
+      Object.keys(row.supporting_photo).some(key=>!['mime','data_base64'].includes(key))))return false;
+  }
+  return deficient===1;
+ }
  const key='bosB23WorkflowSession';
  async function api(action,data={}) {
   const token=sessionStorage.getItem(key)||'';
   if(!endpoint)throw Error('No Build 23 service is configured for this website.');
+  // Choose once from the original form. A failed/ambiguous native write is never
+  // replayed through the legacy route; receipt lookup always uses the normal API.
+  const destination=token&&binaryEndpoint&&action==='submit'&&supportsBinary(data)?binaryEndpoint:endpoint;
   let response;
-  try{response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,data})});}
+  try{response=await fetch(destination,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,data})});}
   catch{throw Object.assign(Error('Could not reach the workflow service.'),{retryable:true});}
   let result;try{result=await response.json();}catch{throw Object.assign(Error('Workflow service did not return a valid response.'),{retryable:response.ok||response.status>=500});}
   if(response.status===401)sessionStorage.removeItem(key);
