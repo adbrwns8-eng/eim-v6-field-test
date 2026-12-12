@@ -76,3 +76,22 @@ test('stationary and safety checks distinguish routine, follow-up and RED',()=>{
   assert.equal(invoke(b,'employee','inspections','submit',{...finding,requestId:'2',type:'safety',check:'housekeeping'}).severity,'YELLOW');
   assert.equal(invoke(b,'plant','inspections','inbox').length,0);
 });
+test('the same site action stays visible across manager handoff until independent approval',()=>{
+  const b=fresh();
+  const {id}=invoke(b,'employee','inspections','submit',{...finding,type:'stationary',check:'missing_guard',photos:['fixture:guard-before','fixture:guard-context']});
+  assert.deepEqual(invoke(b,'plant','inspections','actionRequired').map(x=>[x.id,x.status]),[[id,'open']]);
+  invoke(b,'plant','inspections','acknowledge',{id});
+  assert.equal(invoke(b,'safety','inspections','actionRequired')[0].status,'acknowledged');
+  invoke(b,'plant','inspections','assign',{id,assignee:'casey',due:'2026-12-13'});
+  invoke(b,'mechanic','inspections','repair',{id,notes:'Guard secured',photo:'fixture:guard-after'});
+  const [handoff]=invoke(b,'owner','dashboard','overview').inspections.actionRequired;
+  assert.deepEqual([handoff.id,handoff.assignee,handoff.status,handoff.hold],[id,'casey','awaiting-verification',true]);
+  assert.ok(!Object.hasOwn(handoff,'evidence'));
+  invoke(b,'safety','inspections','approve',{id,notes:'Verified before and after evidence'});
+  assert.deepEqual(invoke(b,'plant','inspections','actionRequired'),[]);
+  assert.deepEqual(b.audit('ridge-plant','quarry').filter(x=>x.recordId===id).map(x=>[x.action,x.actor,x.siteId]),[
+    ['inspections.red-raised','alex','quarry'],['inspections.alert-acknowledged','morgan','quarry'],
+    ['inspections.assigned','morgan','quarry'],['inspections.repair-recorded','casey','quarry'],
+    ['inspections.verified-closed','robin','quarry']
+  ]);
+});

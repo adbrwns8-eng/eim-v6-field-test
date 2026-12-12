@@ -3,7 +3,7 @@
 Run with Node 22+ and no package installation:
 
 ```sh
-node --test bos-core/core.test.mjs
+node --test bos-core/*.test.mjs
 node bos-core/run.mjs
 ```
 
@@ -15,7 +15,7 @@ These commands run on fictional companies and users. No service, credentials or 
 | Inspections | Vehicle, stationary equipment and site safety checks; severity selected by checklist policy; one or two fictional evidence references; duplicate request replay; RED to Plant and Safety; assignment and due date; after evidence; separate approval and release. |
 | Training | Practice refresher and completion record, not official training certification. |
 | Shift | Check-in and check-out. |
-| Dashboard | Optional read-only inspection and training counts for authorized roles, without reading source records directly. |
+| Dashboard | Optional read-only Action Required list and inspection/training counts for authorized roles, without reading source records directly. |
 
 The module contract is API version 1: `id`, `init()`, named `actions(context, state, input)`, and optional `summary(context, state)`. Core constructs the trusted site/role context. Modules declare allowed roles; audit writes share the same transaction as workflow mutations. Disabled modules reject direct calls; their dashboard widgets report unavailable rather than zero. The site/tenant scope is part of the storage key. The example's owner can see summaries and the finding but cannot approve it; approval belongs to a Plant or Safety reviewer who did not record the repair.
 

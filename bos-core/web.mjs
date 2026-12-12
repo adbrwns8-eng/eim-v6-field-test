@@ -16,6 +16,7 @@ const steps={
   stationary:()=>use('employee','inspections','submit',{...finding,requestId:'stationary',asset:'CV-01',type:'stationary',check:'pass',notes:'Demo conveyor check passed.',photos:[]}),
   safety:()=>use('employee','inspections','submit',{...finding,requestId:'site-safety',type:'safety',asset:'North shop',check:'housekeeping',notes:'Demo housekeeping follow-up.',photos:['fixture:shop-before']}),
   red:()=>{const result=use('employee','inspections','submit',finding);lastFinding=result.id;return result;},
+  actionRequired:()=>use('plant','inspections','actionRequired'),
   plantInbox:()=>use('plant','inspections','inbox'),
   safetyInbox:()=>use('safety','inspections','inbox'),
   assign:()=>{ use('plant','inspections','acknowledge',{id:lastFinding}); return use('plant','inspections','assign',{id:lastFinding,assignee:'casey',due:due()}); },

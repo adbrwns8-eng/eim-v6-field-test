@@ -29,8 +29,10 @@ test('local walkthrough serves the UI and executes the actual Core flow',async()
     assert.equal((await call('safetyInbox')).length,1);
     assert.equal((await call('assign')).assignee,'casey');
     assert.equal((await call('repair')).hold,true);
+    assert.equal((await call('actionRequired'))[0].status,'awaiting-verification');
     assert.equal((await call('approve')).hold,false);
     assert.equal((await call('receipt')).status,'closed');
+    assert.deepEqual(await call('actionRequired'),[]);
     assert.equal((await call('dashboard')).inspections.closed,1);
     assert.ok((await call('shiftOut')).end);
     assert.equal((await fetch(origin+'/demo',{method:'POST',headers:{origin:'http://example.invalid','content-type':'application/json'},body:'{"step":"reset"}'})).status,404);

@@ -38,7 +38,7 @@ export function createCore({ identity, tenants, modules, store = memoryStore(), 
     return store.transaction(JSON.stringify([tenantId, siteId]), draft => {
       const actor = Object.freeze({ tenantId, siteId, userId, role });
       const time = now();
-      const audit = (action, recordId = null) => draft.audit.push({ action, recordId, actor: userId, role, at: time });
+      const audit = (action, recordId = null) => draft.audit.push({ action, recordId, tenantId, siteId, actor: userId, role, at: time });
       const enabled = id => registry.has(id) && site.modules.includes(id);
       const approvalKey = JSON.stringify([userId, tenant.ackVersion]);
       const approved = () => Boolean(draft.onboards[approvalKey]);

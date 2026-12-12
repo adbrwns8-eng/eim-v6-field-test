@@ -25,6 +25,14 @@ const date = value => {
     && new Date(value).toISOString().slice(0,10) === value, 'DUE_DATE_REQUIRED');
   return value;
 };
+const actionList = (c, s) => {
+  role(c,'plant','safety','owner');
+  return Object.values(s.rows).filter(r=>r.hold).map(r=>({
+    id:r.id, asset:r.asset, openedAt:r.createdAt, assignee:r.assignee??null, due:r.due??null,
+    status:r.status==='open'&&Object.values(r.alerts).some(Boolean)?'acknowledged':r.status,
+    hold:true, acknowledgments:Object.fromEntries(Object.entries(r.alerts).map(([k,v])=>[k,Boolean(v)]))
+  }));
+};
 const checklist = Object.freeze({
   vehicle: Object.freeze({ pass: 'GREEN', service_brake_failed: 'RED', worn_tire: 'YELLOW' }),
   stationary: Object.freeze({ pass: 'GREEN', missing_guard: 'RED' }),
@@ -35,7 +43,7 @@ export const inspection = {
   summary(c, s) {
     role(c,'plant','safety','owner');
     const rows = Object.values(s.rows);
-    return { submitted: rows.length, openRed: rows.filter(r => r.hold).length, closed: rows.filter(r => r.status === 'closed').length };
+    return { submitted: rows.length, openRed: rows.filter(r => r.hold).length, closed: rows.filter(r => r.status === 'closed').length, actionRequired: actionList(c,s) };
   },
   actions: {
     submit(c,s,x) {
@@ -58,6 +66,7 @@ export const inspection = {
       return {id,severity,replayed:false};
     },
     get(c,s,x) { return scoped(c,record(s,x.id)); },
+    actionRequired(c,s) { return actionList(c,s); },
     inbox(c,s) { role(c,'plant','safety'); return Object.values(s.rows).filter(r=>Object.hasOwn(r.alerts,c.actor.role)&&r.hold); },
     acknowledge(c,s,x) {
       role(c,'plant','safety'); const r=record(s,x.id);
