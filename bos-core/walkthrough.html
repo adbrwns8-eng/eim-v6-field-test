@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BOS Core · Ridgeback Materials</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f6;color:#142934;font:16px system-ui}main{max-width:1020px;margin:auto;padding:20px}.hero{background:#142e40;color:#f4fbff;padding:28px;border-radius:16px;margin-bottom:16px}h1{margin:0 0 8px}h2{font-size:1.2rem;margin:.2em 0 .7em}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.card{background:white;border-radius:14px;border:1px solid #cadae0;padding:17px}small{color:#48636d}button,input,select{font:inherit;border-radius:8px;padding:8px;margin:4px 3px}button{background:#eff7fa;color:#133447;border:1px solid #9bb9c8;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0075a1;outline-offset:2px}label{display:block;margin:6px 0}pre{padding:15px;background:#f0f5f7;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px}#feedback{font-weight:650;margin-top:12px}#feedback.error{color:#9a2332}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<header class="hero"><h1>BOS Core</h1><p>Ridgeback Materials · Quarry operations</p><small style="color:#cedee7">Fictional data. Local software build. No EIM connection or real alerts.</small></header>
+<div class="grid"><section class="card"><h2>1. Sign in and open the workspace</h2><label for="role">Fictional account</label>
+<select id="role"><option value="employee">Alex Rivera · Employee</option><option value="plant">Morgan Ellis · Plant Manager</option><option value="mechanic">Casey Reed · Mechanic</option><option value="safety">Robin Shaw · Safety Manager</option><option value="owner">Jordan Lee · Owner</option></select>
+<button data-step="signin">Sign in</button><p><small>Sign in and acknowledge once as each role before using that account’s actions.</small></p>
+<form id="welcome" hidden><h3>Welcome to Ridgeback Materials</h3>
+<label><input type="checkbox" name="checks" value="safe-work" required> I’ll work safely, follow training and report hazards.</label>
+<label><input type="checkbox" name="checks" value="red-hold" required> RED means stop use until independently verified.</label>
+<label><input type="checkbox" name="checks" value="company-record" required> Inspections and evidence become company records.</label>
+<label for="initials">Initials</label><input name="initials" id="initials" required minlength="2" maxlength="6">
+<button>Acknowledge &amp; continue</button></form></section>
+<section class="card"><h2>2. Employee</h2><button data-step="shiftIn">Check in</button><button data-step="training">Record practice refresher</button><button data-step="stationary">Submit stationary check</button><button data-step="safety">Submit site safety check</button><button data-step="red">Submit loader RED and photo</button><button data-step="receipt">Show employee receipt</button><button data-step="shiftOut">Check out</button></section>
+<section class="card"><h2>3. Management and shop</h2><button data-step="plantInbox">Plant RED inbox</button><button data-step="safetyInbox">Safety RED inbox</button><button data-step="assign">Plant: acknowledge and assign</button><button data-step="repair">Mechanic: record sample repair</button><button data-step="approve">Safety: verify and close</button></section>
+<section class="card"><h2>4. Owner and reset</h2><button data-step="dashboard">Open read-only summary</button><button data-step="reset">Reset fictional run</button><p><small>The owner can see the scoped summary. Safety independently approves the repair in this build.</small></p></section></div>
+<section class="card" style="margin-top:14px"><h2>Latest result</h2><div id="feedback" role="status">Start by signing in as Alex.</div><pre id="output"></pre></section>
+</main><script>
+const sel=document.querySelector('#role'), form=document.querySelector('#welcome'), feedback=document.querySelector('#feedback'), output=document.querySelector('#output');
+let signedIn=null,version=null;
+async function run(step,data={}){
+  try {
+    const response=await fetch('/demo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step,...data})});
+    const result=await response.json();
+    output.textContent=JSON.stringify(result,null,2);
+    if(!response.ok){feedback.className='error';feedback.textContent=result.error==='ACKNOWLEDGMENT_REQUIRED'?'Sign in as that role and complete its welcome checkpoints first.':'Not completed: '+result.error;return;}
+    feedback.className='';feedback.textContent=step==='red'?'RED saved and routed to both in-app inboxes.':step==='repair'?'Repair saved. The hold is still active.':step==='approve'?'Independently verified and closed. The demo hold is cleared.':'Completed.';
+    if(step==='signin'){form.reset();signedIn=data.role;version=result.acknowledgmentVersion;form.hidden=!result.needsAcknowledgment;feedback.textContent=result.needsAcknowledgment?'Complete the first-use acknowledgments.':'Workspace is ready for this fictional account.'}
+    if(step==='acknowledge'||step==='reset'){form.reset();form.hidden=true;}
+  }catch{feedback.className='error';feedback.textContent='The local demo service is unavailable.';}
+}
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const step=b.dataset.step;if(step==='reset'&&!confirm('Clear the fictional run?'))return;run(step,step==='signin'?{role:sel.value}:{})});
+sel.onchange=()=>{form.reset();form.hidden=true;signedIn=null};
+form.onsubmit=e=>{e.preventDefault();const f=new FormData(form);run('acknowledge',{role:signedIn,version,initials:f.get('initials'),checks:f.getAll('checks')});};
+</script></body></html>
