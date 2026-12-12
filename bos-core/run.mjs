@@ -1,0 +1,17 @@
+import { setup, ack, finding } from './fixtures.mjs';
+const b=setup();
+for(const account of ['employee','plant','safety','mechanic','owner'])b.acknowledge('ridge-'+account,'quarry',ack);
+const run=(role,module,action,input)=>b.invoke('ridge-'+role,'quarry',module,action,input);
+run('employee','shift','checkIn');
+run('employee','training','complete',{lesson:'field-safety-refresher',answer:'hold-and-report',reviewed:true});
+const {id,severity}=run('employee','inspections','submit',finding);
+console.log(id,severity,'• Plant inbox:',run('plant','inspections','inbox').length,'• Safety inbox:',run('safety','inspections','inbox').length);
+run('plant','inspections','acknowledge',{id});
+run('safety','inspections','acknowledge',{id});
+run('plant','inspections','assign',{id,assignee:'casey',due:new Date(Date.now()+86400000).toISOString().slice(0,10)});
+run('mechanic','inspections','repair',{id,notes:'Synthetic brake repair recorded',photo:'fixture:loader-after'});
+console.log('Hold after repair:',run('employee','inspections','get',{id}).hold);
+run('safety','inspections','approve',{id,notes:'Synthetic independent verification of evidence'});
+console.log('Hold after independent verification:',run('employee','inspections','get',{id}).hold);
+run('employee','shift','checkOut');
+console.log('Owner summary:',run('owner','dashboard','overview'));
